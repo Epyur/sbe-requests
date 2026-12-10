@@ -588,10 +588,15 @@ export class RequestsView extends ItemView {
   /** Дерево проектов: «Без проекта» + корневые проекты (рекурсивно). */
   private renderProjectTree(container: HTMLElement): void {
     const projects = this.plugin.requestsDb.getProjects();
+    const known = new Set(projects.map((p) => p.id));
     const childrenOf = new Map<number, LabProject[]>();
     const roots: LabProject[] = [];
     for (const p of projects) {
-      if (p.parent_id > 0) {
+      // Родитель может отсутствовать в кэше: сервер с 2026-12-10 не отдаёт
+      // закрытые проекты тем, у кого нет к ним доступа (а раньше показывал их
+      // как предков видимых подпроектов). Такой проект рисуем корневым — иначе
+      // он молча пропадал бы из дерева вместе со своими заявками.
+      if (p.parent_id > 0 && known.has(p.parent_id)) {
         const list = childrenOf.get(p.parent_id) || [];
         list.push(p);
         childrenOf.set(p.parent_id, list);
@@ -799,10 +804,12 @@ export class RequestsView extends ItemView {
     console.warn(`Заявки: справочник «${what}» пуст. В кэше: ${sizes}. Удачная синхронизация: ${when}${why}`);
   }
 
-  /** Группа проекта (0 — публичный/не задана). */
+  /** Группа проекта с наследованием от основного проекта (2026-12-10):
+   *  у подпроекта без своей группы — группа ближайшего предка. 0 — публичный. */
   private projectGroupId(projectId: number): number {
     const p = this.plugin.requestsDb.getProjects().find(pr => pr.id === projectId);
-    return p ? (p.group_id || 0) : 0;
+    if (!p) return 0;
+    return p.effective_group_id ?? p.group_id ?? 0;
   }
 
   private groupName(groupId: number): string {
